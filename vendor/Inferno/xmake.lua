@@ -182,8 +182,9 @@ if os.isdir(path.join(os.projectdir(), "host", "include", inferno_host_arch)) th
 end
 table.join2(quote_dirs, {"host/include/generic", "tcg/" .. inferno_tcg_arch})
 for _, dir in ipairs(quote_dirs) do
-	add_cxflags("-iquote" .. path.join(os.projectdir(), dir), {force = true})
-	add_mxflags("-iquote" .. path.join(os.projectdir(), dir), {force = true})
+	local full_dir = path.join(os.projectdir(), dir)
+	add_cxflags({"-iquote", full_dir}, {force = true, expand = false})
+	add_mxflags({"-iquote", full_dir}, {force = true, expand = false})
 end
 if is_plat("linux") then
 	add_sysincludedirs("linux-headers")

@@ -19,8 +19,10 @@
 #include "system/memory.h"
 
 #include <errno.h>
+#ifdef CONFIG_POSIX
 #include <sys/socket.h>
 #include <sys/un.h>
+#endif
 #include <unistd.h>
 
 /* Matches crates/inferno-vgpu-graphics/include/inferno_graphics_wire.h */
@@ -84,6 +86,7 @@ struct ApplePvgpuState {
     QemuMutex io_lock;
 };
 
+#ifdef CONFIG_POSIX
 static bool read_exact_fd(int fd, void* dst, size_t len)
 {
     uint8_t* p   = dst;
@@ -200,6 +203,15 @@ static bool apple_pvgpu_rpc_locked(ApplePvgpuState* s, const IvgIpcHeader* req, 
         return true;
     }
 }
+#else
+static bool apple_pvgpu_rpc_locked(ApplePvgpuState* s, const IvgIpcHeader* req, IvgIpcHeader* out_resp)
+{
+    (void)s;
+    (void)req;
+    (void)out_resp;
+    return false;
+}
+#endif
 
 static uint64_t apple_pvgpu_regs_read(void* opaque, hwaddr offset, unsigned size)
 {
@@ -283,13 +295,19 @@ static void apple_pvgpu_db_write(void* opaque, hwaddr offset, uint64_t val, unsi
         .arg1     = queue_id,
         .arg2     = 0,
     };
+    (void)size;
 
+#ifdef CONFIG_POSIX
     QEMU_LOCK_GUARD(&s->io_lock);
     if (s->sock_fd >= 0 && !s->device_lost) {
         if (!write_exact_fd(s->sock_fd, &pkt, sizeof(pkt))) {
             apple_pvgpu_mark_lost(s, "doorbell write failed");
         }
     }
+#else
+    (void)s;
+    (void)pkt;
+#endif
 }
 
 static const MemoryRegionOps apple_pvgpu_db_ops = {
@@ -302,6 +320,7 @@ static const MemoryRegionOps apple_pvgpu_db_ops = {
     },
 };
 
+#ifdef CONFIG_POSIX
 static bool apple_pvgpu_connect(ApplePvgpuState* s)
 {
     if (!s->socket_path || s->socket_path[0] == '\0') {
@@ -396,6 +415,7 @@ static bool apple_pvgpu_connect(ApplePvgpuState* s)
     }
     return true;
 }
+#endif
 
 bool apple_pvgpu_is_connected(const ApplePvgpuState* s)
 {
@@ -439,6 +459,7 @@ static void apple_pvgpu_realize(DeviceState* dev, Error** errp)
     SysBusDevice*    sbd = SYS_BUS_DEVICE(dev);
     ApplePvgpuState* s   = APPLE_PVGPU(dev);
 
+#ifdef CONFIG_POSIX
     if (apple_pvgpu_connect(s)) {
         if (!memory_region_init_ram_from_fd(&s->region_mr, OBJECT(dev), TYPE_APPLE_PVGPU ".region",
                                             s->region_size, RAM_SHARED, s->region_fd, 0, errp))
@@ -454,7 +475,9 @@ static void apple_pvgpu_realize(DeviceState* dev, Error** errp)
             info_report("apple-pvgpu: connected to %s (region=%" PRIu64 " MiB)",
                         s->socket_path, s->region_size / MiB);
         }
-    } else {
+    } else
+#endif
+    {
         s->device_lost = true;
         memory_region_init_ram(&s->region_mr, OBJECT(dev), TYPE_APPLE_PVGPU ".region",
                                s->region_size, errp);
